@@ -417,6 +417,9 @@ html.printing .qcard,html.printing .card{page-break-inside:avoid}
 .topbar .mark img{width:27px;height:auto;display:block}
 .tabbar{position:static}
 .wrap{padding-bottom:126px}
+/* مساحة تحت آخر عنصر = ارتفاع الشريط + الهوم إنديكيتور، عشان مفيش زرار يتحجب */
+body.pg-tabs .wrap{padding-bottom:calc(156px + env(safe-area-inset-bottom))}
+@media print{ body.pg-tabs .wrap{padding-bottom:0!important} }
 @media print{ .bottom{display:none!important} html.printing .bottom{display:none!important} }
 .brand-lock .brand{margin-top:18px}
 .credit{direction:rtl}
@@ -481,9 +484,9 @@ html.printing .qcard,html.printing .card{page-break-inside:avoid}
 
 /* ---------- الرئيسية الجديدة ---------- */
 body.newhome{background:var(--cream)}
-.hm{min-height:100vh;background:var(--cream);padding-bottom:calc(120px + env(safe-area-inset-bottom))}
+.hm{min-height:100vh;background:var(--cream);padding-bottom:calc(156px + env(safe-area-inset-bottom))}
 body.newhome::before{display:none}
-body.newhome .bottom .credit-text{display:block}
+body.pg-home .bottom .credit-text{display:block}
 .hm-head{position:relative;height:26vh;min-height:176px;max-height:240px;overflow:hidden;
   background:linear-gradient(160deg,#6C3DB5 0%,#4A2189 45%,#26104A 100%)}
 .hm-head::before{content:"";position:absolute;top:-6vh;left:50%;transform:translateX(-50%);width:60vw;height:60vw;
@@ -536,6 +539,28 @@ body.newhome .bottom .credit-text{display:block}
 .tabbar button.on::after{content:"";display:block;width:16px;height:3px;border-radius:2px;background:#D9B45A;margin-top:1px}
 .menu-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}
 .menu-list .btn{width:100%;justify-content:center}
+
+/* ---------- الامتحان المشترك + لوحة الأدمن الجديدة ---------- */
+.share-opts{display:grid;gap:8px}
+.share-ta{width:100%;min-height:130px;border-radius:12px;border:1px solid var(--line-soft);
+  background:rgba(255,255,255,.03);color:var(--parch);padding:12px;font-family:'Cairo',sans-serif;
+  font-size:15px;line-height:1.9;resize:vertical;outline:none}
+.share-ta:focus{border-color:rgba(201,162,39,.5)}
+.big-tick{width:64px;height:64px;border-radius:50%;border:2px solid var(--ok);display:grid;place-items:center;
+  margin:10px auto 4px;font-size:30px;color:var(--ok)}
+.ad-grid{grid-template-columns:1fr 1fr}
+.ad-grid .hm-card{min-height:122px;gap:5px;padding:14px 8px}
+.hm-sub{font-size:9.5px;color:var(--vi-mut);text-align:center;line-height:1.35;font-weight:500}
+.ad-card{margin:11px 4vw 0;background:linear-gradient(180deg,var(--cream-2),var(--cream-3));
+  border:1.5px solid var(--cream-line);border-radius:18px;
+  box-shadow:0 12px 26px rgba(74,35,128,.12),inset 0 2px 0 #fff;padding:16px}
+.ad-card h3{font-family:'Amiri',serif;font-size:17px;margin:0 0 10px;color:var(--vi-ink)}
+.ad-card .field label{color:var(--vi-mut);font-size:12px}
+.ad-card input{background:#fff;border:1.4px solid #E3D2B6;color:var(--vi-ink);border-radius:12px}
+.ad-card .btn.ghost{color:var(--vi-icon);border-color:#E3D2B6;background:rgba(255,255,255,.6)}
+.ad-card .hint{color:var(--vi-mut)}
+.ad-actions{margin:14px 4vw 0}
+.ad-actions .btn{color:var(--vi-icon)}
 
 </style>
 </head>
@@ -616,7 +641,7 @@ var APP = {
   en: 'Sophia',
   sub: 'الفلسفة والمنطق',
   stage: 'الصف الأول الثانوي',
-  ver: '1.5.1',
+  ver: '1.6.2',
   brand: 'Our Goal',
   key: 'examPh_v1'
 };
@@ -626,6 +651,8 @@ var ME = null;           // المستخدم الحالي
 var VIEW = 'login';
 var P = {};              // معاملات الشاشة
 var SOLVE = null;        // حالة الحل الحالية
+var SHARE = null;        // حالة حل امتحان مشترك
+var PUB = {};            // كاش نتايج الامتحانات المنشورة
 var QREG = {};              // فهرس أسئلة الامتحانات الجاهزة
 function qGet(id) {
   if (QREG[id]) return QREG[id];
@@ -725,7 +752,9 @@ function defCfg() {
     tea: hashPass('123456', salt),    // باسورد المعلم — بيتغير من الإعدادات
     adm: hashPass('sophia2026', salt),// باسورد الأدمن — مخفي
     admU: 'admin',
-    wa: '', waOn: 0                   // إرسال النتيجة واتساب: مقفول لحد موافقة المستر
+    wa: '', waOn: 0,                  // إرسال النتيجة واتساب: مقفول لحد موافقة المستر
+    worker: '',                       // لينك سيرفر الامتحان المشترك
+    tkey: ''                          // مفتاح المدرس الخاص (بيتولّد على الجهاز)
   };
 }
 function setCfgPass(kind, plain) { S.cfg[kind] = hashPass(plain, S.cfg.salt); save(); }
@@ -738,6 +767,7 @@ function defState() {
     questions: seedQuestions(),
     exams: [],
     attempts: [],
+    pub: [],
     seedVer: SEED_VER,
     settings: { teacher: '', school: '', updateUrl: '' }
   };
@@ -754,6 +784,8 @@ function load() {
   if (!S.questions) S.questions = [];
   if (!S.exams) S.exams = [];
   if (!S.attempts) S.attempts = [];
+  if (!S.pub) S.pub = [];
+  if (!S.cfg.tkey) { S.cfg.tkey = newTKey(); save(); }
   if (!S.settings) S.settings = {};
   if (!S.seedVer) S.seedVer = 0;
   if (S.seedVer < SEED_VER) {
@@ -767,6 +799,67 @@ function load() {
 function save() {
   try { localStorage.setItem(APP.key, JSON.stringify(S)); }
   catch (e) { toast('مش قادر أحفظ — المساحة ممتلئة'); }
+}
+
+
+/* ---------------- الامتحان المشترك ---------------- */
+function newTKey() {
+  var hex = 'abcdef0123456789', out = '';
+  var buf = new Uint8Array(32), i;
+  try { crypto.getRandomValues(buf); } catch (e) { for (i = 0; i < 32; i++) buf[i] = Math.floor(Math.random() * 256); }
+  for (i = 0; i < 32; i++) out += hex[buf[i] % 16];
+  return out;
+}
+function tkey() { if (!S.cfg.tkey) { S.cfg.tkey = newTKey(); save(); } return S.cfg.tkey; }
+function workerBase() { return String((S.cfg && S.cfg.worker) || '').trim().replace(/\/+$/, ''); }
+function apiCall(method, path, body, needKey, base) {
+  var headers = { 'content-type': 'application/json' };
+  if (needKey !== false) headers['x-teacher'] = tkey();
+  return fetch((base || workerBase()) + path, {
+    method: method, headers: headers, body: body ? JSON.stringify(body) : undefined
+  }).then(function (r) {
+    return r.json().then(function (d) {
+      return { ok: r.ok && d && d.ok !== false, status: r.status, d: d || {} };
+    }, function () {
+      return { ok: false, status: r.status, d: { error: 'رد غير مفهوم من السيرفر (' + r.status + ')' } };
+    });
+  }).catch(function () {
+    return { ok: false, status: 0, d: { error: 'مش قادر أوصل للسيرفر. اتأكد من النت ومن لينك السيرفر في الإعدادات.' } };
+  });
+}
+function examPayload(exam) {
+  var qs = [];
+  exam.items.forEach(function (it) {
+    var q = qGet(it.qid);
+    if (!q) return;
+    qs.push({ q: q.q, o: q.o || [], t: q.t, a: q.a, m: it.m || q.m || 1 });
+  });
+  var sub = [];
+  if (S.settings.teacher) sub.push(S.settings.teacher);
+  if (S.settings.school) sub.push(S.settings.school);
+  sub.push(APP.stage);
+  return { title: exam.title, sub: sub.join(' · '), questions: qs, showScore: 1 };
+}
+function fmtTime(ms) {
+  var d = new Date(ms || Date.now());
+  var pad = function (x) { return (x < 10 ? '0' : '') + x; };
+  return ar(pad(d.getHours()) + ':' + pad(d.getMinutes())) + ' · ' + ar(d.getDate()) + '/' + ar(d.getMonth() + 1);
+}
+function copyText(t) {
+  var fb = function () {
+    var i = document.createElement('textarea');
+    i.value = t; i.style.position = 'fixed'; i.style.opacity = '0';
+    document.body.appendChild(i); i.select();
+    try { document.execCommand('copy'); toast('اتنسخ ✓'); } catch (e) { toast('انسخ اللينك يدوي: ' + t, 4500); }
+    i.remove();
+  };
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(function () { toast('اتنسخ ✓'); }, fb);
+      return;
+    }
+  } catch (e) {}
+  fb();
 }
 
 function isAdmin() { return !!ME && ME.role === 'admin'; }
@@ -811,9 +904,11 @@ function render() {
   var hideChrome = ['gate', 'adminLogin', 'stage', 'branch'].indexOf(VIEW) >= 0;
   var bottom = $('#bottom');
   if (bottom) bottom.hidden = !loggedIn || hideChrome;
-  document.body.classList.toggle('newhome', VIEW === 'home');
+  document.body.classList.toggle('newhome', VIEW === 'home' || VIEW === 'adminPanel');
+  document.body.classList.toggle('pg-home', VIEW === 'home');
+  document.body.classList.toggle('pg-tabs', loggedIn && !hideChrome);
   if (bar) {
-    bar.hidden = !loggedIn || hideChrome || VIEW === 'home';
+    bar.hidden = !loggedIn || hideChrome || VIEW === 'home' || VIEW === 'adminPanel';
     if (loggedIn && !hideChrome) {
       $('#tbUser').textContent = ME.name;
       $('#tbScope').textContent = S.scope ? ('الصف الأول الثانوي · ' + S.scope) : APP.stage;
@@ -1282,6 +1377,10 @@ VIEWS.paper = function (p) {
     '</div>' +
     '<div class="row-actions no-print">' +
     '<button class="btn ghost" data-act="toggle-ans" data-id="' + exam.id + '">' + (p.answers ? 'إخفاء الإجابات' : 'عرض الإجابات') + '</button>' +
+    '</div>' +
+    '<div class="row-actions no-print">' +
+    '<button class="btn" data-act="publish-exam" data-id="' + exam.id + '">' + ic('up') + ' انشر للطلبة</button>' +
+    '<button class="btn ghost" data-act="go" data-view="pubList">النتايج</button>' +
     '</div></div>';
 };
 
@@ -1463,6 +1562,18 @@ VIEWS.settings = function () {
       '<button class="btn ghost" data-act="update-pack">حزمة تحديث من ملف</button></div>' +
       '<input type="file" id="packFile" accept=".json" hidden>' +
       '<p class="hint">التحديث بيضيف أسئلة جديدة للبنك من غير ما يمسح اللي عندك.</p></div>';
+  }
+  if (!stu) {
+    out += '<div class="card" style="margin-bottom:12px">' +
+      '<h3 style="font-family:Amiri,serif;font-size:18px;margin:0 0 10px">الامتحان المشترك</h3>' +
+      '<p class="hint" style="margin:0 0 10px">لينك السيرفر (Worker) اللي بيستقبل امتحاناتك ويرجّع نتايج طلبتك. كل مدرس بيشوف نتايج امتحاناته هو بس.</p>' +
+      '<div class="field"><label>لينك السيرفر</label>' +
+      '<input id="stWorker" dir="ltr" value="' + esc(S.cfg.worker || '') + '" placeholder="https://sophia-exams.xxxx.workers.dev"></div>' +
+      '<div class="row-actions"><button class="btn ghost" data-act="save-worker">حفظ</button>' +
+      '<button class="btn ghost" data-act="test-worker">اختبار الاتصال</button></div>' +
+      '<p class="hint">مفتاحك الخاص (اتولّد على جهازك): <span dir="ltr">' + esc(tkey().slice(0, 10)) + '…</span><br>' +
+      'المفتاح ده بيفتح نتايج امتحاناتك انت بس. لو غيّرت التليفون، محتاج تنقله معاك في نسخة احتياطية.</p>' +
+      '<div class="row-actions"><button class="btn ghost" data-act="go" data-view="pubList">امتحاناتي المنشورة</button></div></div>';
   }
   out += '<div class="card">' +
     '<h3 style="font-family:Amiri,serif;font-size:18px;margin:0 0 6px">عن التطبيق</h3>' +
@@ -1686,31 +1797,164 @@ VIEWS.adminLogin = function () {
     '</div></div>';
 };
 
+/* ---------------- الامتحان المشترك: قائمة المنشور ---------------- */
+VIEWS.pubList = function () {
+  var list = (S.pub || []).slice().reverse();
+  var out = '<div class="wrap">' +
+    '<button class="back" data-act="go" data-view="home">' + ic('back') + ' الرئيسية</button>' +
+    '<div class="section-title"><h2>امتحاناتي المنشورة</h2><i class="line"></i></div>';
+  if (!workerBase()) {
+    out += '<div class="card"><p class="hint" style="margin-top:0">حدّد لينك السيرفر الأول عشان تقدر تنشر وتشوف النتايج.</p>' +
+      '<button class="btn ghost" data-act="go" data-view="settings">الإعدادات</button></div>';
+  }
+  if (!list.length) {
+    out += '<div class="empty">مفيش امتحانات منشورة لسه.<br><br>افتح أي امتحان واضغط «انشر للطلبة».</div>';
+  } else {
+    out += list.map(function (e) {
+      return '<div class="qcard" data-act="open-pub" data-code="' + esc(e.code) + '">' +
+        '<div class="meta"><span class="badge">' + esc(e.code) + '</span>' +
+        '<span class="badge">' + ar(e.count || 0) + ' سؤال</span>' +
+        '<span class="badge">' + ar(e.total || 0) + ' درجة</span></div>' +
+        '<p class="qtext">' + esc(e.title) + '</p>' +
+        '<p class="hint" dir="ltr" style="margin:6px 0 0;text-align:left">' + esc(e.link || '') + '</p></div>';
+    }).join('');
+  }
+  out += '<div class="row-actions"><button class="btn ghost" data-act="sync-pub">تحديث القائمة من السيرفر</button></div></div>';
+  return out;
+};
+
+/* ---------------- نتايج امتحان منشور ---------------- */
+VIEWS.pubRes = function (p) {
+  var code = p.code || '';
+  var st = PUB[code] || {};
+  var rec = (S.pub || []).filter(function (x) { return x.code === code; })[0] || {};
+  var out = '<div class="wrap">' +
+    '<button class="back" data-act="go" data-view="pubList">' + ic('back') + ' الامتحانات المنشورة</button>' +
+    '<div class="section-title"><h2>' + esc(rec.title || 'نتايج الامتحان') + '</h2><i class="line"></i></div>' +
+    '<div class="card"><div class="meta"><span class="badge">' + esc(code) + '</span>' +
+    '<span class="badge">' + ar(rec.total || 0) + ' درجة</span></div>' +
+    '<div class="row-actions" style="margin-top:10px">' +
+    '<button class="btn ghost" data-act="copy-pub" data-code="' + esc(code) + '">نسخ لينك الطلبة</button>' +
+    '<button class="btn ghost" data-act="del-pub" data-code="' + esc(code) + '">حذف الامتحان</button></div></div>';
+  if (st.loading) out += '<div class="empty">بيحمّل النتايج…</div>';
+  else if (st.err) out += '<div class="card"><p class="hint" style="color:#e2725b;margin:0 0 10px">' + esc(st.err) + '</p>' +
+    '<button class="btn ghost" data-act="open-pub" data-code="' + esc(code) + '">إعادة المحاولة</button></div>';
+  else if (st.data) {
+    var d = st.data;
+    out += '<div class="card"><div class="meta"><span class="badge">' + ar(d.count || 0) + ' طالب سلّم</span>' +
+      '<span class="badge">متوسط ' + ar(d.average || 0) + '٪</span></div></div>';
+    if (!d.count) out += '<div class="empty">مفيش حد سلّم لسه. ابعت اللينك للطلبة.</div>';
+    else out += d.subs.map(function (s, i) {
+      var pct = s.total ? Math.round(s.score / s.total * 100) : 0;
+      return '<div class="qcard"><div class="meta"><span class="badge">' + ar(i + 1) + '</span>' +
+        '<span class="badge">' + ar(s.score) + ' من ' + ar(s.total) + '</span>' +
+        (s.essay ? '<span class="badge">' + ar(s.essay) + ' مقالي · راجع المعلم</span>' : '') + '</div>' +
+        '<p class="qtext">' + esc(s.name) + '</p>' +
+        '<div class="hint">' + ar(pct) + '٪ · ' + fmtTime(s.at) + '</div></div>';
+    }).join('');
+  }
+  out += '<div class="row-actions"><button class="btn ghost" data-act="open-pub" data-code="' + esc(code) + '">تحديث النتايج</button></div></div>';
+  return out;
+};
+
+/* ---------------- الطالب: حل امتحان مشترك جوه البرنامج ---------------- */
+VIEWS.share = function () {
+  var s = SHARE || { phase: 'code' };
+  var out = '<div class="wrap">' +
+    '<button class="back" data-act="go" data-view="home">' + ic('back') + ' الرئيسية</button>' +
+    '<div class="section-title"><h2>حل امتحان مشترك</h2><i class="line"></i></div>';
+  if (s.phase === 'code') {
+    out += '<div class="card"><p class="hint" style="margin-top:0">الصق لينك الامتحان اللي المستر بعتهولك، أو الكود اللي جواه.</p>' +
+      '<div class="field"><label>لينك أو كود</label><input id="shCode" dir="ltr" placeholder="SF-XXXXXX" value="' + esc(s.raw || '') + '"></div>' +
+      (s.err ? '<p class="hint" style="color:#e2725b">' + esc(s.err) + '</p>' : '') +
+      '<button class="btn" data-act="share-open">فتح الامتحان</button></div>';
+  } else if (s.phase === 'intro') {
+    out += '<div class="card"><div class="exam-head"><h2>' + esc(s.exam.title) + '</h2>' +
+      '<p>' + esc(s.exam.sub || '') + '</p></div>' +
+      '<div class="meta"><span class="badge">' + ar(s.exam.questions.length) + ' سؤال</span>' +
+      '<span class="badge">' + ar(s.exam.total) + ' درجة</span></div>' +
+      '<div class="field" style="margin-top:12px"><label>اسمك زي ما هو في الفصل</label><input id="shName" value="' + esc(s.name || '') + '"></div>' +
+      '<button class="btn" data-act="share-start">ابدأ الامتحان</button>' +
+      '<p class="hint">محتاج نت وقت الحل والتسليم.</p></div>';
+  } else if (s.phase === 'q') {
+    var it = s.exam.questions[s.idx];
+    var body = '';
+    if (it.t === 'essay') {
+      body = '<textarea id="shTa" class="share-ta" placeholder="اكتب إجابتك">' + esc(s.answers[s.idx] || '') + '</textarea>';
+    } else {
+      body = '<div class="share-opts">' + (it.o || []).map(function (o, i) {
+        return '<div class="opt' + (s.answers[s.idx] === i ? ' correct' : '') + '" data-act="share-pick" data-k="' + i + '">' +
+          '<span class="k">' + optLetters(i) + '</span><span>' + esc(o) + '</span></div>';
+      }).join('') + '</div>';
+    }
+    out += '<div class="card"><div class="meta"><span class="badge">سؤال ' + ar(s.idx + 1) + ' / ' + ar(s.exam.questions.length) + '</span>' +
+      '<span class="badge">' + ar(it.m) + ' درجة</span></div>' +
+      '<p class="detail-q" style="font-size:17px;margin:12px 0 10px">' + esc(it.q) + '</p>' + body +
+      '<div class="row-actions" style="margin-top:12px">' +
+      (s.idx ? '<button class="btn ghost" data-act="share-prev">السابق</button>' : '') +
+      '<button class="btn" data-act="share-next">' + (s.idx === s.exam.questions.length - 1 ? 'تسليم الامتحان' : 'التالي') + '</button>' +
+      '</div></div>';
+  } else if (s.phase === 'sent') {
+    var r = s.res || {};
+    out += '<div class="card" style="text-align:center"><div class="big-tick">✓</div>' +
+      '<h3 style="font-family:Amiri,serif;font-size:22px;margin:6px 0 4px">وصلت إجاباتك للمستر</h3>' +
+      '<p class="hint">' + esc(r.name || '') + '</p>';
+    if (r.showScore !== false) {
+      out += '<p style="font-size:17px;margin:10px 0 0">درجة الاختياري: <b>' + ar(r.autoScore || 0) + ' من ' + ar(r.autoTotal || 0) + '</b></p>';
+      if (r.essayCount) out += '<p class="hint">' + ar(r.essayCount) + ' سؤال مقالي · راجع المعلم</p>';
+    }
+    out += '<div class="row-actions" style="margin-top:14px"><button class="btn ghost" data-act="go" data-view="home">تمام</button></div></div>';
+  }
+  return out + '</div>';
+};
+
+/* ---------------- لوحة الأدمن (التصميم الجديد) ---------------- */
 VIEWS.adminPanel = function () {
   if (!isAdmin()) return VIEWS.adminLogin();
   var wa = S.cfg.wa || '';
-  return '<div class="wrap">' +
-    '<div class="section-title"><h2>لوحة الأدمن</h2><i class="line"></i></div>' +
-    '<div class="tiles">' +
-    '<div class="tile" data-act="go" data-view="import"><div class="ico">' + ic('up') + '</div>' +
-    '<div><h3>تحديث الأسئلة</h3><p>استيراد شيت إكسيل أو حزمة تحديث</p></div></div>' +
-    '<div class="tile" data-act="go" data-view="settings"><div class="ico">' + ic('gear') + '</div>' +
-    '<div><h3>الإعدادات</h3><p>النسخ الاحتياطي · رابط التحديث · بيانات المعلم</p></div></div>' +
+  var temple = '<svg class="hm-temple l" viewBox="0 0 210 330" fill="none">' +
+    '<path d="M10 40 L105 0 L200 40Z" fill="#7B4DC0"/><rect x="14" y="44" width="182" height="22" rx="4" fill="#7B4DC0"/>' +
+    '<rect x="34" y="72" width="142" height="240" fill="#6A3CB0"/><g stroke="#4A2486" stroke-width="5">' +
+    '<path d="M62 78V310M88 78V310M114 78V310M140 78V310"/></g></svg>' +
+    '<svg class="hm-temple r" viewBox="0 0 210 330" fill="none">' +
+    '<path d="M10 40 L105 0 L200 40Z" fill="#7B4DC0"/><rect x="14" y="44" width="182" height="22" rx="4" fill="#7B4DC0"/>' +
+    '<rect x="34" y="72" width="142" height="240" fill="#6A3CB0"/><g stroke="#4A2486" stroke-width="5">' +
+    '<path d="M62 78V310M88 78V310M114 78V310M140 78V310"/></g></svg>';
+  var arch = '<svg class="hm-arch" viewBox="0 0 1080 200" preserveAspectRatio="none" style="height:56px">' +
+    '<path d="M0 120 C260 -10 540 20 760 70 C900 100 1000 90 1080 40 L1080 200 L0 200Z" fill="#FBF3E4"/>' +
+    '<path d="M0 120 C260 -10 540 20 760 70 C900 100 1000 90 1080 40" fill="none" stroke="#D9B45A" stroke-width="5"/></svg>';
+  function tile(view, icon, title, sub) {
+    return '<div class="hm-card" data-act="go" data-view="' + view + '">' +
+      '<svg viewBox="0 0 24 24">' + icon + '</svg><b>' + title + '</b><span class="hm-sub">' + sub + '</span></div>';
+  }
+  return '<div class="hm">' +
+    '<header class="hm-head">' + temple +
+    '<img class="hm-logo logo-hit" src="' + LOGO_ROUND + '" alt="صوفيا">' + arch + '</header>' +
+    '<div class="hm-meta"><div class="hm-title"><h1>لوحة الأدمن</h1><p>صوفيا · إدارة التطبيق</p></div>' +
+    '<div class="hm-pills">' +
+    '<div class="hm-pill"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><b>' + ar(S.questions.length) + '</b></div>' +
+    '<div class="hm-pill"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/></svg><b>' + ar(S.exams.length) + '</b></div>' +
+    '</div></div>' +
+    '<div class="hm-grid ad-grid">' +
+    tile('import', ICON_BANK, 'تحديث الأسئلة', 'إكسيل أو حزمة تحديث') +
+    tile('settings', '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/>', 'الإعدادات', 'نسخ احتياطي وبيانات المعلم') +
+    tile('pubList', ICON_WEEK, 'الامتحانات المنشورة', 'النتايج واللينكات') +
+    tile('share', ICON_LESSON, 'حل امتحان مشترك', 'تجربة زي الطالب') +
     '</div>' +
-    '<div class="card" style="margin-top:14px">' +
-    '<h3 style="font-family:Amiri,serif;font-size:18px;margin:0 0 10px">رقم واتساب المدرس</h3>' +
+    '<div class="ad-card">' +
+    '<h3>رقم واتساب المدرس</h3>' +
     '<div class="field"><input id="waNum" dir="ltr" inputmode="tel" value="' + esc(wa) + '" placeholder="201229080711"></div>' +
     '<button class="btn ghost" data-act="save-wa">حفظ الرقم</button>' +
-    '<h3 style="font-family:Amiri,serif;font-size:18px;margin:18px 0 8px">إرسال النتيجة على واتساب</h3>' +
-    '<p class="hint" style="margin:0 0 10px">مقفول لحد موافقة المستر على شكل الرسالة. لو اتفعّل، بيظهر زر بعد حل الامتحان يبعت ملخص النتيجة على رقم المدرس.</p>' +
+    '<h3 style="margin-top:18px">إرسال النتيجة على واتساب</h3>' +
+    '<p class="hint">مقفول لحد موافقة المستر على شكل الرسالة. لو اتفعّل، بيظهر زر بعد حل الامتحان يبعت ملخص النتيجة على رقم المدرس.</p>' +
     '<button class="btn ' + (S.cfg.waOn ? '' : 'ghost') + '" data-act="toggle-wa">' +
     (S.cfg.waOn ? 'مفعّل · اضغط للقفل' : 'مقفول · اضغط للتفعيل') + '</button></div>' +
-    '<div class="card">' +
-    '<h3 style="font-family:Amiri,serif;font-size:18px;margin:0 0 10px">بيانات الأدمن</h3>' +
+    '<div class="ad-card">' +
+    '<h3>بيانات الأدمن</h3>' +
     '<div class="field"><label>اليوزر</label><input id="admU2" dir="ltr" value="' + esc(S.cfg.admU || '') + '"></div>' +
     '<div class="field"><label>كلمة سر جديدة (سيبها فاضية لو مش هتغيرها)</label><input id="admP2" type="password" dir="ltr" autocomplete="off"></div>' +
     '<button class="btn ghost" data-act="save-admin">حفظ</button></div>' +
-    '<div class="row-actions"><button class="btn ghost" data-act="admin-out">خروج من الأدمن</button></div>' +
+    '<div class="row-actions ad-actions"><button class="btn ghost" data-act="admin-out">خروج من الأدمن</button></div>' +
     '</div>';
 };
 
@@ -2202,6 +2446,33 @@ document.addEventListener('click', function (ev) {
 
   switch (act) {
     case 'gate-in': gateIn(); break;
+    case 'save-worker':
+      S.cfg.worker = ($('#stWorker').value || '').trim().replace(/\/+$/, '');
+      save(); toast(S.cfg.worker ? 'تم حفظ لينك السيرفر' : 'اتمسح لينك السيرفر'); render(); break;
+    case 'test-worker':
+      if (!workerBase()) { toast('اكتب لينك السيرفر الأول'); break; }
+      toast('بختبر الاتصال…');
+      apiCall('GET', '/api/health', null, false).then(function (r) {
+        if (r.ok) toast('السيرفر شغال ✓ ' + (r.d.service || ''));
+        else toast(r.d.error || 'السيرفر مش راد');
+      });
+      break;
+    case 'publish-exam': publishExam(id); break;
+    case 'open-pub': openPub(el.getAttribute('data-code')); break;
+    case 'copy-pub': copyPubLink(el.getAttribute('data-code')); break;
+    case 'copy-link': copyPubLink((S.pub && S.pub.length) ? S.pub[S.pub.length - 1].code : ''); break;
+    case 'sync-pub': syncPub(); break;
+    case 'del-pub': delPub(el.getAttribute('data-code')); break;
+    case 'share-open': shareOpen(); break;
+    case 'share-start': shareStart(); break;
+    case 'share-pick':
+      if (SHARE && SHARE.phase === 'q') { SHARE.answers[SHARE.idx] = parseInt(el.getAttribute('data-k'), 10); render(); }
+      break;
+    case 'share-next': shareNext(); break;
+    case 'share-prev':
+      if (SHARE && SHARE.phase === 'q' && SHARE.idx > 0) { shareSaveText(); SHARE.idx--; render(); }
+      break;
+    case 'share-send': shareSend(); break;
     case 'hm-menu':
       sheet('<h3>القائمة</h3>' +
         '<div class="menu-list">' +
@@ -2209,6 +2480,8 @@ document.addEventListener('click', function (ev) {
         '<button class="btn ghost" data-act="go" data-view="bank">بنك الأسئلة</button>' +
         '<button class="btn ghost" data-act="go" data-view="builder">إنشاء امتحان مخصص</button>' +
         '<button class="btn ghost" data-act="go" data-view="examList">حل امتحان محفوظ</button>' +
+        '<button class="btn ghost" data-act="go" data-view="share">حل امتحان مشترك</button>' +
+        (isTeacher() ? '<button class="btn ghost" data-act="go" data-view="pubList">امتحاناتي المنشورة</button>' : '') +
         '<button class="btn ghost" data-act="logout">تسجيل خروج</button>' +
         '</div>' +
         '<button class="btn ghost" data-act="sheet-close">إغلاق</button>');
@@ -2243,7 +2516,7 @@ document.addEventListener('click', function (ev) {
       F = { type: '', diff: '', ch: '', search: '', page: 1 };
       go('home'); break;
     case 'change-scope': go('branch'); break;
-    case 'go': go(el.getAttribute('data-view'), { id: id }); break;
+    case 'go': closeSheet(); go(el.getAttribute('data-view'), { id: id }); break;
     case 'open-q': go('q', { id: id }); break;
     case 'edit-q': go('qform', { id: id }); break;
     case 'del-q':
@@ -2469,6 +2742,135 @@ function boot() {
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();
+
+/* ================= الامتحان المشترك ================= */
+function copyPubLink(code) {
+  var rec = (S.pub || []).filter(function (x) { return x.code === code; })[0];
+  if (!rec || !rec.link) { toast('مفيش لينك'); return; }
+  copyText(rec.link);
+}
+
+function publishExam(id) {
+  var exam = examById(id);
+  if (!exam) { toast('الامتحان مش موجود'); return; }
+  if (!workerBase()) { toast('حدّد لينك السيرفر من الإعدادات الأول'); go('settings'); return; }
+  toast('بيتنشر…');
+  apiCall('POST', '/api/exam', examPayload(exam)).then(function (r) {
+    if (!r.ok) { toast(r.d.error || 'مش قادر أنشر الامتحان'); return; }
+    var link = workerBase() + (r.d.link || ('/x/' + r.d.code));
+    var rec = { code: r.d.code, token: r.d.token, title: exam.title, link: link, at: Date.now(), count: r.d.count, total: r.d.total };
+    S.pub = (S.pub || []).filter(function (x) { return x.code !== rec.code; });
+    S.pub.push(rec);
+    save();
+    sheet('<h3>الامتحان اتنشر ✓</h3>' +
+      '<p class="hint">ابعت اللينك ده للطلبة. كل طالب يفتحه، يكتب اسمه، ويحل. النتايج هتوصلك هنا لوحدك.</p>' +
+      '<div class="field"><label>لينك الطلبة</label><input id="pubLink" dir="ltr" readonly value="' + esc(link) + '"></div>' +
+      '<div class="row-actions"><button class="btn" data-act="copy-pub" data-code="' + esc(r.d.code) + '">نسخ اللينك</button>' +
+      '<button class="btn ghost" data-act="open-pub" data-code="' + esc(r.d.code) + '">النتايج</button></div>' +
+      '<button class="btn ghost" data-act="sheet-close">قفل</button>');
+    render();
+  });
+}
+
+function openPub(code) {
+  if (!code) return;
+  closeSheet();
+  go('pubRes', { code: code });
+  PUB[code] = { loading: true };
+  render();
+  apiCall('GET', '/api/exam/' + encodeURIComponent(code) + '/results').then(function (r) {
+    PUB[code] = r.ok ? { data: r.d } : { err: r.d.error || 'مش قادر أجيب النتايج' };
+    if (VIEW === 'pubRes' && P.code === code) render();
+  });
+}
+
+function syncPub() {
+  if (!workerBase()) { toast('حدّد لينك السيرفر الأول'); return; }
+  toast('بيحدّث…');
+  apiCall('POST', '/api/my', {}).then(function (r) {
+    if (!r.ok) { toast(r.d.error || 'مش قادر أجيب القائمة'); return; }
+    var byCode = {};
+    (S.pub || []).forEach(function (x) { byCode[x.code] = x; });
+    (r.d.exams || []).forEach(function (e) {
+      var cur = byCode[e.code] || {};
+      byCode[e.code] = {
+        code: e.code, token: cur.token || '', title: e.title, at: e.at,
+        link: workerBase() + '/x/' + e.code, count: cur.count || 0, total: cur.total || 0
+      };
+    });
+    S.pub = Object.keys(byCode).map(function (k) { return byCode[k]; });
+    save(); render(); toast('اتحدّثت ✓');
+  });
+}
+
+function delPub(code) {
+  if (!code) return;
+  confirmBox('تحذف الامتحان ده وكل نتايج الطلبة اللي فيه من السيرفر؟', function () {
+    apiCall('DELETE', '/api/exam/' + encodeURIComponent(code)).then(function (r) {
+      if (!r.ok) { toast(r.d.error || 'مش قادر أحذف'); return; }
+      S.pub = (S.pub || []).filter(function (x) { return x.code !== code; });
+      save(); toast('اتحذف من السيرفر'); go('pubList');
+    });
+  }, 'احذف');
+}
+
+/* ---------- الطالب ---------- */
+function shareOpen() {
+  var raw = (($('#shCode') || {}).value || '').trim();
+  if (!raw) { toast('الصق اللينك أو الكود'); return; }
+  var base = workerBase();
+  var mu = raw.match(/^https?:\/\/[^\/\s]+/i);
+  if (mu) base = mu[0].replace(/\/+$/, '');
+  var m = raw.match(/SF-[A-Za-z0-9]{4,}/);
+  var code = m ? m[0].toUpperCase() : raw.toUpperCase();
+  if (!base) {
+    SHARE = { phase: 'code', raw: raw, err: 'الصق اللينك كامل زي ما المستر بعتهولك (بيبدأ بـ https)' };
+    render(); return;
+  }
+  SHARE = { phase: 'code', raw: raw, err: '' };
+  render();
+  apiCall('GET', '/api/exam/' + encodeURIComponent(code), null, false, base).then(function (r) {
+    if (!r.ok) { SHARE = { phase: 'code', raw: raw, err: r.d.error || 'الامتحان مش موجود' }; render(); return; }
+    SHARE = { phase: 'intro', code: code, base: base, exam: r.d, name: '', answers: [] };
+    render();
+  });
+}
+
+function shareStart() {
+  if (!SHARE || SHARE.phase !== 'intro') return;
+  var nm = (($('#shName') || {}).value || '').trim();
+  if (nm.length < 2) { toast('اكتب اسمك'); return; }
+  SHARE.name = nm;
+  SHARE.phase = 'q';
+  SHARE.idx = 0;
+  SHARE.answers = SHARE.exam.questions.map(function () { return null; });
+  render();
+}
+
+function shareSaveText() {
+  var ta = $('#shTa');
+  if (ta && SHARE && SHARE.phase === 'q') SHARE.answers[SHARE.idx] = ta.value;
+}
+
+function shareNext() {
+  if (!SHARE || SHARE.phase !== 'q') return;
+  shareSaveText();
+  if (SHARE.idx < SHARE.exam.questions.length - 1) { SHARE.idx++; render(); return; }
+  shareSend();
+}
+
+function shareSend() {
+  if (!SHARE) return;
+  shareSaveText();
+  toast('بيتم التسليم…');
+  apiCall('POST', '/api/exam/' + encodeURIComponent(SHARE.code) + '/submit',
+    { name: SHARE.name, answers: SHARE.answers, device: 'app' }, false, SHARE.base).then(function (r) {
+      if (!r.ok) { toast(r.d.error || 'مش قادر أسلّم'); return; }
+      toast('اتسلّم ✓');
+      SHARE = { phase: 'sent', res: r.d };
+      render();
+    });
+}
 
 </script>
 </body>
