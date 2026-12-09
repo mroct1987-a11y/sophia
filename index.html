@@ -616,7 +616,7 @@ var APP = {
   en: 'Sophia',
   sub: 'الفلسفة والمنطق',
   stage: 'الصف الأول الثانوي',
-  ver: '1.5.0',
+  ver: '1.5.1',
   brand: 'Our Goal',
   key: 'examPh_v1'
 };
@@ -887,11 +887,12 @@ function isLogoHit(el) {
   }
   return false;
 }
-var __lpTimer = null;
+var __lpTimer = null, __lpX = 0, __lpY = 0;
 function __lpCancel() { if (__lpTimer) { clearTimeout(__lpTimer); __lpTimer = null; } }
 document.addEventListener('pointerdown', function (e) {
   if (!isLogoHit(e.target)) return;
   __lpCancel();
+  __lpX = e.clientX || 0; __lpY = e.clientY || 0;
   __lpTimer = setTimeout(function () {
     __lpTimer = null;
     try { if (navigator.vibrate) navigator.vibrate(30); } catch (x) {}
@@ -900,7 +901,11 @@ document.addEventListener('pointerdown', function (e) {
 }, true);
 document.addEventListener('pointerup', __lpCancel, true);
 document.addEventListener('pointercancel', __lpCancel, true);
-document.addEventListener('pointermove', __lpCancel, true);
+document.addEventListener('pointermove', function (e) {
+  if (!__lpTimer) return;
+  var dx = (e.clientX || 0) - __lpX, dy = (e.clientY || 0) - __lpY;
+  if (dx * dx + dy * dy > 144) __lpCancel();
+}, true);
 document.addEventListener('keydown', function (e) {
   if (e.key !== 'Enter') return;
   var id = e.target && e.target.id;
@@ -964,7 +969,7 @@ VIEWS.gate = function () {
     '<path d="M50 441 H750 M50 441 V455 H750 V441"/><path d="M34 455 H766 M34 455 V470 H766 V455"/><path d="M18 470 H782 M18 470 V486 H782 V470"/>' +
     '</svg>' +
     '<div class="sp-glow"></div>' +
-    '<div class="sp-logo"><img src="' + LOGO_ROUND + '" alt="صوفيا"></div>' +
+    '<div class="sp-logo logo-hit"><img src="' + LOGO_ROUND + '" alt="صوفيا"></div>' +
     '<div class="sp-rule"><i></i><b></b><i></i></div>' +
     '<h1 class="sp-title">واجبات الفلسفة</h1>' +
     '<p class="sp-sub">للصف الأول الثانوي</p>' +
@@ -1046,7 +1051,7 @@ VIEWS.home = function () {
     '<rect x="34" y="72" width="142" height="240" fill="#6A3CB0"/><g stroke="#4A2486" stroke-width="5">' +
     '<path d="M62 78V310M88 78V310M114 78V310M140 78V310"/></g></svg>' +
     '<button class="hm-menu" data-act="hm-menu"><i></i><i></i><i></i></button>' +
-    '<img class="hm-logo" src="' + LOGO_ROUND + '" alt="صوفيا">' +
+    '<img class="hm-logo logo-hit" src="' + LOGO_ROUND + '" alt="صوفيا">' +
     '<svg class="hm-arch" viewBox="0 0 1080 200" preserveAspectRatio="none" style="height:56px">' +
     '<path d="M0 120 C260 -10 540 20 760 70 C900 100 1000 90 1080 40 L1080 200 L0 200Z" fill="#FBF3E4"/>' +
     '<path d="M0 120 C260 -10 540 20 760 70 C900 100 1000 90 1080 40" fill="none" stroke="#D9B45A" stroke-width="5"/>' +
