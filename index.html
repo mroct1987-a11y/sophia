@@ -2923,8 +2923,8 @@ var APP = {
   en: 'Sophia',
   sub: 'الفلسفة والمنطق',
   stage: 'الصف الأول الثانوي',
-  ver: '2.4.3',
-  code: 28,
+  ver: '2.4.4',
+  code: 30,
   brand: 'Our Goal',
   key: 'examPh_v1'
 };
@@ -3834,7 +3834,7 @@ function ic(n) {
 }
 
 var F = { type: '', diff: '', ch: '', search: '', page: 1 };
-var IMP = { rows: [], map: null, branch: 'فلسفة', name: '', grade: 'g1' };
+var IMP = { rows: [], map: null, branch: 'all', name: '', grade: 'g1' };
 
 function optLetters(i) { return ['أ', 'ب', 'ج', 'د'][i] || ''; }
 
@@ -4373,9 +4373,16 @@ VIEWS.import = function () {
       S.grades.map(function (g) { return '<option value="' + esc(g.id) + '"' + ((IMP.grade || S.grade) === g.id ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') +
       '</select></div>' +
       '<div class="field"><label>المادة (لو مفيش عمود مادة في الشيت)</label><select data-map="branch">' +
-      (gradeSubjectsOf(IMP.grade || S.grade)).map(function (sb) {
-        return '<option value="' + esc(sb) + '"' + (IMP.branch === sb ? ' selected' : '') + '>' + esc(sb) + '</option>';
-      }).join('') + '</select></div></div>' +
+      (function () {
+        var subs = gradeSubjectsOf(IMP.grade || S.grade);
+        var cur = IMP.branch || 'all';
+        var allLbl = subs.length > 1 ? (subs.join(' و') + ' معًا') : (subs[0] || '');
+        var opts = subs.length > 1 ? ('<option value="all"' + (cur === 'all' ? ' selected' : '') + '>' + esc(allLbl) + '</option>') : '';
+        return opts + subs.map(function (sb) {
+          return '<option value="' + esc(sb) + '"' + (cur === sb ? ' selected' : '') + '>' + esc(sb) + '</option>';
+        }).join('');
+      })() + '</select></div></div>' +
+      '<p class="hint" style="margin:-4px 0 10px">لو الشيت فيه عمود مادة، التطبيق بيمشي عليه. لو مفيش، اختار «معًا» وهو يوزّع كل سؤال على مادته من الفصل أو الدرس أو نص السؤال.</p>' +
       '<button class="btn" data-act="do-import">استورد الأسئلة</button></div>' +
       '<div class="section-title"><h2>معاينة</h2><i class="line"></i></div>' +
       IMP.rows.slice(0, 3).map(function (r) {
@@ -5254,6 +5261,57 @@ function finishSolve() {
 }
 
 /* ---------- الاستيراد ---------- */
+
+/* ---------- استيراد: استنتاج المادة وتصنيف المصدر ---------- */
+var BRANCH_MAP = { ch: {}, ls: {} };
+function buildBranchMap(gid) {
+  var mp = { ch: {}, ls: {} }, amb = { ch: {}, ls: {} };
+  (S.questions || []).forEach(function (q) {
+    if (qGrade(q) !== gid || !q.b) return;
+    [['ch', String(q.ch || '').trim()], ['ls', String(q.ls || '').trim()]].forEach(function (kv) {
+      if (!kv[1]) return;
+      var cur = mp[kv[0]][kv[1]];
+      if (cur && cur !== q.b) amb[kv[0]][kv[1]] = 1;
+      else mp[kv[0]][kv[1]] = q.b;
+    });
+  });
+  Object.keys(amb.ch).forEach(function (k) { delete mp.ch[k]; });
+  Object.keys(amb.ls).forEach(function (k) { delete mp.ls[k]; });
+  return mp;
+}
+function inferBranch(ch, ls, text, gid) {
+  var subs = gradeSubjectsOf(gid);
+  var t = String(text || ''), chs = String(ch || '').trim(), lss = String(ls || '').trim();
+  var lat = (t.match(/[A-Za-z\u00C0-\u024F]/g) || []).length;
+  var ara = (t.match(/[\u0600-\u06FF]/g) || []).length;
+  if (subs.indexOf('اللغة الفرنسية') >= 0 && lat > 3 && lat > ara) return 'اللغة الفرنسية';
+  if (chs && BRANCH_MAP.ch[chs]) return BRANCH_MAP.ch[chs];
+  if (lss && BRANCH_MAP.ls[lss]) return BRANCH_MAP.ls[lss];
+  var KW = {
+    'منطق': /(القياس|الحد الأوسط|الحد الأكبر|الحد الأصغر|مقدمات|النتيجة|استدلال|قضية|التقابل|الاستغراق|المنطق)/,
+    'فلسفة': /(الشك|النقد|الحوار|التحليل|التركيب|الموقف الفلسفي|التفكير الفلسفي|الفلسفة|مهارات التفكير)/,
+    'تاريخ': /(حضارة|عصر|ملك|ثورة|معركة|تاريخ|دولة|فرعون|خليفة|احتلال|حملة|سلالة)/,
+    'جغرافيا': /(مناخ|تضاريس|سكان|قارة|رياح|أمطار|سهول|هضبة|نهر|زراعة|صناعة|حدود|بيئة|موارد|الموقع)/
+  };
+  var best = '', bestN = 0;
+  subs.forEach(function (sb) {
+    var re = KW[sb];
+    if (!re) return;
+    var n = (t.match(new RegExp(re.source, 'g')) || []).length;
+    if (n > bestN) { bestN = n; best = sb; }
+  });
+  return best || subs[0] || '';
+}
+function srcCat(src) {
+  var s = String(src || '');
+  if (/كتاب\s*(الوزارة|الطالب|الشرح|المدرسة)/.test(s) || /minist/i.test(s)) return 'book';
+  if (/تقييم|أداء|واجب|اختبار|امتحان|assess|exam/i.test(s)) return 'assess';
+  return 'manual';
+}
+function srcLabel(cat) {
+  return cat === 'book' ? 'كتاب الوزارة' : (cat === 'assess' ? 'تقييمات' : 'بنك أسئلة');
+}
+
 var HEAD_PATTERNS = {
   q: /سؤال|نص|question/i,
   a: /^أ$|^ا$|^a$|الخيار الأول|option a/i,
@@ -5384,6 +5442,7 @@ function doImport() {
   IMP.branch = defBranch;
 
   var impGrade = IMP.grade || S.grade;
+  BRANCH_MAP = buildBranchMap(impGrade);
   var existing = {};
   S.questions.forEach(function (q) { existing[qGrade(q) + '|' + normText(q.q)] = 1; });
 
@@ -5396,13 +5455,14 @@ function doImport() {
     var isEssay = /مقال/.test(typeRaw);
     var branchRaw = cell('branch');
     var b = branchOf(branchRaw, defBranch);
+    if (!b || b === 'all') b = inferBranch(cell('chapter'), cell('lesson'), text, impGrade);
     var marks = parseInt(cell('marks'), 10) || (isEssay ? 2 : 1);
     var diff = /صعب/.test(cell('diff')) ? 'صعب' : (/سهل/.test(cell('diff')) ? 'سهل' : 'متوسط');
     var wkNo = weekNo(cell('week'));
     var rec = {
       id: uid('q'), b: b, ch: cell('chapter'), ls: cell('lesson'),
       t: isEssay ? 'essay' : 'mcq', m: marks, d: diff,
-      q: text, src: cell('src') || 'استيراد', g: impGrade,
+      q: text, src: cell('src') || ('بنك أسئلة' + (b ? ' — ' + b : '')), so: srcCat(cell('src')), g: impGrade,
       wk: wkNo, wkk: wkNo ? groupCode(cell('group')) : ''
     };
     if (isEssay) {
@@ -5822,7 +5882,7 @@ document.addEventListener('change', function (ev) {
   if (el.getAttribute && el.getAttribute('data-act') === 'f-ch') { F.ch = el.value; F.page = 1; render(); }
   if (el.getAttribute && el.getAttribute('data-act') === 'imp-grade') {
     IMP.grade = el.value;
-    IMP.branch = gradeSubjectsOf(el.value)[0];
+    IMP.branch = 'all';
     render();
   }
   if (el.getAttribute && el.getAttribute('data-act') === 'qtype') {
