@@ -2923,8 +2923,8 @@ var APP = {
   en: 'Sophia',
   sub: 'الفلسفة والمنطق',
   stage: 'الصف الأول الثانوي',
-  ver: '2.4.2',
-  code: 27,
+  ver: '2.4.3',
+  code: 28,
   brand: 'Our Goal',
   key: 'examPh_v1'
 };
@@ -3085,6 +3085,53 @@ function fixQ(q) {
   return changed;
 }
 
+/* ---------- توزيع الصعوبة: مستوى لكل سؤال (تحديث البنك) ---------- */
+var DIFF_VER = 1;
+function diffIsLevel(d) { return d === 'سهل' || d === 'متوسط' || d === 'صعب'; }
+function qDiff(q) { return diffIsLevel(q && q.d) ? q.d : 'متوسط'; }
+function diffScore(q) {
+  var txt = String((q && q.q) || '');
+  var sc = (q.t === 'essay') ? 40 : 0;
+  if (/^(عرف|ما معنى|ما المقصود|أين|اين|متى|كم|من هو|ما هو|اذكر|عدد)/.test(txt)) sc -= 20;
+  if (/(استنتج|يستدل|يُستدل|استدل|من خلال|قارن|دلل|حلل|ناقش|علل|بم تفسر|اشرح|وضح|فسر|ماذا يحدث|اكتب|اقترح|قيّم|قيم|اضرب مثال|مع مثال|أيد|انقد|اكشف|استخرج)/.test(txt)) sc += 25;
+  var marks = (txt.match(/[؟?]/g) || []).length;
+  if (marks > 1) sc += 8 * (marks - 1);
+  sc += Math.min(30, Math.floor(txt.length / 15));
+  if (q.t === 'mcq' && q.o && q.o.length >= 4) sc += 3;
+  return sc;
+}
+/* يوازن كل صف وكل مادة وكل نوع على ٤٠٪ سهل / ٤٠٪ متوسط / ٢٠٪ صعب، وأسئلة المستر بتفضل زي ما هي */
+function balanceDiffs() {
+  var groups = {}, changed = 0;
+  (S.questions || []).forEach(function (q) {
+    if (!q) return;
+    if (q.mine || q.src === 'المدرس') return;
+    var k = qGrade(q) + '|' + (q.b || '') + '|' + (q.t || '');
+    if (!groups[k]) groups[k] = [];
+    groups[k].push(q);
+  });
+  Object.keys(groups).forEach(function (k) {
+    var list = groups[k], total = list.length;
+    if (total < 3) return;
+    var easy = Math.max(1, Math.round(total * 0.4));
+    var hard = Math.max(1, Math.round(total * 0.2));
+    if (easy + hard >= total) hard = Math.max(1, total - easy - 1);
+    var ranked = list.slice().sort(function (a, b) {
+      var d = diffScore(a) - diffScore(b);
+      if (d) return d;
+      var oa = a.ord || 0, ob = b.ord || 0;
+      if (oa !== ob) return oa - ob;
+      var ia = String(a.id || ''), ib = String(b.id || '');
+      return ia < ib ? -1 : (ia > ib ? 1 : 0);
+    });
+    ranked.forEach(function (q, i) {
+      var lv = (i < easy) ? 'سهل' : ((i >= total - hard) ? 'صعب' : 'متوسط');
+      if (q.d !== lv) { q.d = lv; changed++; }
+    });
+  });
+  return changed;
+}
+
 /* يضيف أسئلة جديدة من البنك المدمج لأي نسخة متسطبة قديمة، من غير ما يمسح تعديلاته */
 /* أسئلة بنشيلها من الأجهزة المتسطبة (منهج قديم اتلغى) */
 function dropSeed() {
@@ -3227,6 +3274,11 @@ function load() {
     save();
     if (added) window.__seedAdded = added;
     if (dropped) window.__seedDropped = dropped;
+  }
+  if (S.diffVer !== DIFF_VER) {
+    if (balanceDiffs()) fixedQ++;
+    S.diffVer = DIFF_VER;
+    fixedQ++;
   }
   if (fixedQ) save();
 }
@@ -3971,7 +4023,7 @@ VIEWS.home = function () {
 VIEWS.bank = function () {
   var pool = bankInScope().filter(function (q) {
     if (F.type && q.t !== F.type) return false;
-    if (F.diff && q.d !== F.diff) return false;
+    if (F.diff && qDiff(q) !== F.diff) return false;
     if (F.ch && q.ch !== F.ch) return false;
     if (F.search) {
       var s = F.search.trim();
@@ -4442,10 +4494,10 @@ VIEWS.grades = function () {
 /* ---------------- المستخدمون ---------------- */
 
 /* ---------------- امتحان على درس ---------------- */
-var WKK_LABEL = { hw: 'الواجب المنزلي', g1: 'المجموعة الأولى', g2: 'المجموعة الثانية', g3: 'المجموعة الثالثة', train: 'تدريب', review: 'مراجعة عامة',
+var WKK_LABEL = { cls: 'أداء صفي', hw: 'الواجب المنزلي', g1: 'المجموعة الأولى', g2: 'المجموعة الثانية', g3: 'المجموعة الثالثة', train: 'تدريب', review: 'مراجعة عامة',
   c1: 'الفترة ١ · أداء صفي', h1: 'الفترة ١ · أداء منزلي', c2: 'الفترة ٢ · أداء صفي', h2: 'الفترة ٢ · أداء منزلي',
   m1: 'الفترة ٣ · نموذج ١', m2: 'الفترة ٣ · نموذج ٢', m3: 'الفترة ٣ · نموذج ٣', unit: 'تقييم عام على الوحدة' };
-var WKK_ORDER = ['hw', 'g1', 'g2', 'g3', 'c1', 'h1', 'c2', 'h2', 'm1', 'm2', 'm3', 'unit', 'train', 'review'];
+var WKK_ORDER = ['cls', 'hw', 'g1', 'g2', 'g3', 'c1', 'h1', 'c2', 'h2', 'm1', 'm2', 'm3', 'unit', 'train', 'review'];
 function wkTitle(n, name) {
   if (n >= 13) return name || ('تقييم عام ' + n);
   return 'الأسبوع ' + ar(n) + (name && name.indexOf('أسبوع') < 0 ? ' · ' + name : '');
@@ -4647,7 +4699,7 @@ VIEWS.random = function () {
   function poolOf(br, df) {
     return gradeQuestions(S.grade).filter(function (q) {
       if (br !== 'all' && q.b !== br) return false;
-      if (df && df !== 'mix' && (q.d || 'متوسط') !== df) return false;
+      if (df && df !== 'mix' && qDiff(q) !== df) return false;
       return true;
     });
   }
@@ -4662,7 +4714,7 @@ VIEWS.random = function () {
   }).join('');
   var base = poolOf(b, '');
   var dcnt = { 'سهل': 0, 'متوسط': 0, 'صعب': 0 };
-  base.forEach(function (q) { var d = q.d || 'متوسط'; dcnt[d] = (dcnt[d] || 0) + 1; });
+  base.forEach(function (q) { var d = qDiff(q); dcnt[d] = (dcnt[d] || 0) + 1; });
   var dchips = [['mix', 'متنوع ٤٠/٤٠/٢٠', base.length], ['سهل', 'سهل', dcnt['سهل']],
                 ['متوسط', 'متوسط', dcnt['متوسط']], ['صعب', 'صعب', dcnt['صعب']], ['', 'الكل', base.length]]
     .map(function (c) {
@@ -4948,7 +5000,7 @@ function questionsFor(branch, type, diff) {
   return gradeQuestions(S.grade).filter(function (q) {
     if (branch && q.b !== branch) return false;
     if (type && q.t !== type) return false;
-    if (diff && q.d !== diff) return false;
+    if (diff && qDiff(q) !== diff) return false;
     return true;
   });
 }
@@ -5042,7 +5094,7 @@ function pickMixed(pool, n) {
   var cap = Math.min(n, pool.length);
   var by = {}, out = [];
   order.forEach(function (d) {
-    by[d] = shuffle(pool.filter(function (q) { return (q.d || 'متوسط') === d; }));
+    by[d] = shuffle(pool.filter(function (q) { return qDiff(q) === d; }));
   });
   order.forEach(function (d, i) {
     var need = Math.round(cap * ratio[i]);
@@ -5050,7 +5102,7 @@ function pickMixed(pool, n) {
     out = out.concat(by[d].slice(0, take));
     by[d] = by[d].slice(take);
   });
-  var rest = shuffle(order.reduce(function (a, d) { return a.concat(by[d]); }, []));
+  var rest = shuffle(pool.filter(function (q) { return out.indexOf(q) < 0; }));
   while (out.length < cap && rest.length) out.push(rest.shift());
   return out;
 }
@@ -5062,12 +5114,13 @@ function makeRandomExam() {
   var typ = ($('#rType') || {}).value || '';
   var pool = gradeQuestions(S.grade).filter(function (q) {
     if (b !== 'all' && q.b !== b) return false;
-    if (dl && dl !== 'mix' && (q.d || 'متوسط') !== dl) return false;
+    if (dl && dl !== 'mix' && qDiff(q) !== dl) return false;
     if (typ && q.t !== typ) return false;
     return true;
   });
   if (!pool.length) { toast('مفيش أسئلة في الاختيار ده — غيّر المادة أو المستوى'); return; }
   var picked = (dl === 'mix' || !dl) ? pickMixed(pool, Math.min(n, pool.length)) : shuffle(pool).slice(0, Math.min(n, pool.length));
+  if (!picked.length) { toast('مفيش أسئلة في الاختيار ده — غيّر المادة أو المستوى', 3400); return; }
   if (picked.length < n) toast('المتاح ' + picked.length + ' سؤال بس');
   var items = picked.map(function (q) { return { qid: q.id, b: q.b, t: q.t, m: (q.t === 'essay' ? 2 : 1) }; });
   var total = items.reduce(function (a, it) { return a + it.m; }, 0);
@@ -5099,14 +5152,14 @@ function makeExam() {
       var m = Math.max(1, parseInt(mEl.value, 10) || 1);
       if (!n) return;
       var pool = questionsFor(b, t, diff);
-      if (!pool.length && diff) pool = questionsFor(b, t, '');
+      if (diff && pool.length < n) pool = questionsFor(b, t, '');
       var picked = diff ? shuffle(pool).slice(0, n) : pickMixed(pool, Math.min(n, pool.length));
       if (picked.length < n) short.push(b + ' ' + (t === 'mcq' ? 'اختياري' : 'مقالي') + ': طلب ' + n + ' والمتاح ' + picked.length);
       picked.forEach(function (q) { items.push({ qid: q.id, b: q.b, t: q.t, m: m }); });
     });
   });
 
-  if (!items.length) { toast('حدد عدد أسئلة الأول'); return; }
+  if (!items.length) { toast('مفيش أسئلة مطابقة للاختيار ده — قلّل الأعداد أو غيّر مستوى الأسئلة', 3400); return; }
 
   var total = items.reduce(function (s, it) { return s + it.m; }, 0);
   var exam = {
@@ -5215,7 +5268,8 @@ var HEAD_PATTERNS = {
   lesson: /درس|قسم|lesson|section/i,
   branch: /مادة|فرع|branch|subject/i,
   week: /أسبوع|اسبوع|week/i,
-  group: /مجموعة|group/i
+  group: /مجموعة|group/i,
+  src: /مصدر|source/i
 };
 
 function detectMap(head) {
@@ -5243,6 +5297,7 @@ function weekNo(txt) {
 function groupCode(txt) {
   var t = String(txt || '');
   if (!t.trim()) return '';
+  if (/أداء\s*صفي|صفى|class/i.test(t)) return 'cls';
   if (/واجب|home/i.test(t)) return 'hw';
   if (/مراجعة|review/i.test(t)) return 'review';
   if (/تدريب|train/i.test(t)) return 'train';
@@ -5347,7 +5402,7 @@ function doImport() {
     var rec = {
       id: uid('q'), b: b, ch: cell('chapter'), ls: cell('lesson'),
       t: isEssay ? 'essay' : 'mcq', m: marks, d: diff,
-      q: text, src: 'استيراد', g: impGrade,
+      q: text, src: cell('src') || 'استيراد', g: impGrade,
       wk: wkNo, wkk: wkNo ? groupCode(cell('group')) : ''
     };
     if (isEssay) {
@@ -5811,7 +5866,7 @@ function refreshBankList() {
   if (!host) return;
   var pool = bankInScope().filter(function (q) {
     if (F.type && q.t !== F.type) return false;
-    if (F.diff && q.d !== F.diff) return false;
+    if (F.diff && qDiff(q) !== F.diff) return false;
     if (F.ch && q.ch !== F.ch) return false;
     if (F.search) {
       var s = F.search.trim();
