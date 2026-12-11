@@ -1,5 +1,5 @@
 /* صوفيا — service worker (app shell) */
-const CACHE = 'sophia-2.4.2-1';
+const CACHE = 'sophia-2.4.3-1';
 const SHELL = ['./', './index.html', './manifest.webmanifest',
                './icon-180.png', './icon-192.png', './icon-512.png'];
 
